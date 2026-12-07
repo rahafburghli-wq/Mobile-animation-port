@@ -6,11 +6,13 @@ on:
     paths:
       - "mobile-port-source.tar.gz"
       - "Animated-Mojang-1.1.0-mc26.60.zip"
+      - "ci/patch_preloader_abi.py"
       - ".github/workflows/android-port.yml"
   pull_request:
     paths:
       - "mobile-port-source.tar.gz"
       - "Animated-Mojang-1.1.0-mc26.60.zip"
+      - "ci/patch_preloader_abi.py"
       - ".github/workflows/android-port.yml"
   workflow_dispatch:
 
@@ -26,6 +28,9 @@ jobs:
 
       - name: Unpack mobile port source
         run: tar -xzf mobile-port-source.tar.gz -C .
+
+      - name: Match Preloader ABI to LeviLauncher 1.7.2
+        run: python3 ci/patch_preloader_abi.py
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
