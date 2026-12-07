@@ -4,13 +4,13 @@ on:
   push:
     branches: ["main", "android-port-alpha"]
     paths:
-      - "mobile-port-source.tar.gz"
+      - "build-src/mobile-port-source.b64.part*"
       - "Animated-Mojang-1.1.0-mc26.60.zip"
       - "ci/patch_preloader_abi.py"
       - ".github/workflows/android-port.yml"
   pull_request:
     paths:
-      - "mobile-port-source.tar.gz"
+      - "build-src/mobile-port-source.b64.part*"
       - "Animated-Mojang-1.1.0-mc26.60.zip"
       - "ci/patch_preloader_abi.py"
       - ".github/workflows/android-port.yml"
@@ -26,8 +26,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Unpack Android source and portable scene code
-        run: tar -xzf mobile-port-source.tar.gz -C .
+      - name: Reassemble, verify and unpack Android source
+        run: |
+          cat build-src/mobile-port-source.b64.part* | base64 --decode > mobile-port-source.tar.gz
+          test "$(wc -c < mobile-port-source.tar.gz)" -eq 29178
+          gzip -t mobile-port-source.tar.gz
+          tar -xzf mobile-port-source.tar.gz -C .
 
       - name: Match Preloader ABI to LeviLauncher 1.7.2
         run: python3 ci/patch_preloader_abi.py
@@ -86,7 +90,7 @@ jobs:
               assert manifest['type'] == 'preload-native'
               assert manifest['entry'] == 'libanimated_mojang_mobile.so'
               elf = archive.read('libanimated_mojang_mobile.so')
-              assert elf[:4] == b'\x7fELF' and elf[4] == 2 and elf[5] == 1
+              assert elf[:4] == b'\\x7fELF' and elf[4] == 2 and elf[5] == 1
               assert struct.unpack_from('<H', elf, 18)[0] == 183
               mesh = archive.read('resources/data/normal_cave.mesh')
               assert mesh[:8] == b'AMCV0005'
