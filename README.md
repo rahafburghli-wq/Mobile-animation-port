@@ -1,6 +1,6 @@
 # Mobile Animation Port — Animated Mojang
 
-This repository contains the Windows source and Windows x64 release supplied for the port, plus an **early Android/ARM64 port**. The Android project source is stored in `mobile-port-source.zip` and is unpacked by the build workflow.
+This repository contains the Windows source and Windows x64 release supplied for the port, plus an **early Android/ARM64 port**. The Android project source is stored in `mobile-port-source.tar.gz` and is unpacked by the build workflow.
 
 ## What the first mobile build does
 
@@ -22,7 +22,7 @@ A GitHub Actions workflow builds the Android `arm64-v8a` shared library and pack
 
 `Animated-Mojang-Mobile-arm64.levipack`
 
-Run the workflow from **Actions → Build Android LeviPack → Run workflow**, or update `mobile-port-source.zip`.
+Run the workflow from **Actions → Build Android LeviPack → Run workflow**, or update `mobile-port-source.tar.gz`.
 
 The workflow requires the original source archive at repository root:
 
