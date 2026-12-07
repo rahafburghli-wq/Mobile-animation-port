@@ -26,7 +26,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Unpack mobile port source
+      - name: Unpack Android source and portable scene code
         run: tar -xzf mobile-port-source.tar.gz -C .
 
       - name: Match Preloader ABI to LeviLauncher 1.7.2
@@ -56,7 +56,7 @@ jobs:
       - name: Install asset packer dependency
         run: python3 -m pip install --disable-pip-version-check Pillow==11.1.0
 
-      - name: Package .levipack
+      - name: Package original animation and 3D cave assets
         run: |
           python3 tools/package_levipack.py \
             --source-zip Animated-Mojang-1.1.0-mc26.60.zip \
@@ -64,10 +64,43 @@ jobs:
             --manifest android-port/manifest.json \
             --out build/package
 
+      - name: Validate ARM64 ELF and LeviPack contents
+        run: |
+          file build/android-arm64/libanimated_mojang_mobile.so
+          python3 - <<'PY'
+          import json, struct, zipfile
+          path = 'build/package/Animated-Mojang-Mobile-arm64.levipack'
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+              names = set(archive.namelist())
+              required = {
+                  'manifest.json', 'libanimated_mojang_mobile.so',
+                  'resources/intro/mojang_animation.png', 'resources/intro/studios.png',
+                  'resources/cave/atlas.png', 'resources/cave/mojang_card.png',
+                  'resources/title/title_animation.png',
+                  'resources/data/normal_cave.mesh', 'resources/data/normal_cave.particles',
+              }
+              missing = required - names
+              assert not missing, f'missing package entries: {sorted(missing)}'
+              manifest = json.loads(archive.read('manifest.json'))
+              assert manifest['type'] == 'preload-native'
+              assert manifest['entry'] == 'libanimated_mojang_mobile.so'
+              elf = archive.read('libanimated_mojang_mobile.so')
+              assert elf[:4] == b'\x7fELF' and elf[4] == 2 and elf[5] == 1
+              assert struct.unpack_from('<H', elf, 18)[0] == 183
+              mesh = archive.read('resources/data/normal_cave.mesh')
+              assert mesh[:8] == b'AMCV0005'
+              vertices = struct.unpack_from('<I', mesh, 8)[0]
+              assert vertices == 98094
+              particles = archive.read('resources/data/normal_cave.particles')
+              assert particles[:8] == b'AMCP0001'
+          print('ARM64 ELF and original scene asset validation passed')
+          PY
+
       - name: Upload LeviPack artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Animated-Mojang-Mobile-arm64
+          name: Animated-Mojang-Mobile-arm64-3D-port
           path: build/package/Animated-Mojang-Mobile-arm64.levipack
           if-no-files-found: error
           retention-days: 30
