@@ -2,9 +2,9 @@
 
 This repository contains the Windows source and Windows x64 release supplied for the port, plus an **early Android/ARM64 port**. The Android project source is stored in mobile-port-source.tar.gz and is unpacked by the build workflow.
 
-## What the first mobile build does
+## What this first mobile build does
 
-- Builds a native arm64-v8a LeviLauncher Android mod using the official Preloader Android SDK (0.2.2).
+- Builds a native arm64-v8a LeviLauncher Android mod using the Preloader API bundled with LeviLauncher Android v1.7.2.
 - Reuses the original 79-frame Mojang logo animation and the STUDIOS image; the packaging step crops and repacks the frames into an Android-safe 3264×1218 texture with gutters to prevent frame-edge bleed.
 - Renders the logo/Studios intro as a short OpenGL ES 3 overlay at the EGL frame-presentation boundary.
 - Adds a Mojang Intro (Mobile) module to the Android Mod Menu so the overlay can be disabled or replayed by toggling the module.
@@ -16,26 +16,28 @@ The preview starts on the first EGL frame after the mod is enabled. It cannot co
 
 The Windows version's 3D cave renderer, title animation, camera transitions, original main-menu layout/background hooks, music hold, and startup audio are **not included yet**. They rely on Windows LeviLamina/Bedrock UI classes and render hooks, which are not part of the Android Preloader API. The mobile renderer is intentionally a separate GLES implementation; the Windows DLL is not reused.
 
-## Build
+## Important crash diagnosis and fix
 
-The GitHub Actions ARM64 build completed successfully on **December 7, 2026**. It produced:
+The first ARM64 package compiled successfully but crashed on LeviLauncher v1.7.2 while registering its Mod Menu module. The supplied tombstone identifies the failing function as `pl::modmenu::registerModule()`.
 
-Animated-Mojang-Mobile-arm64.levipack
+The cause was an ABI mismatch: the first build used the older Preloader Android 0.2.2 header, while LeviLauncher v1.7.2 bundles Preloader at commit `cc08b40a31471d3e2dedb267f5f17b28da2b0604`. Its `ModuleInfo` has an additional `onKeybind` callback member. The old header produced a smaller structure, so the newer Preloader read beyond the structure supplied by the mod.
 
-The generated binary was verified as an ELF64 AArch64 shared library targeting Android API 24, and the final archive passed ZIP integrity and required-file checks. The build uses Android NDK r27c (27.2.12479018), CMake 3.31.6, and Preloader Android SDK 0.2.2.
+**Do not use the first artifact from the December 7, 2026 run.** The current workflow applies a checked patch that pins Preloader to the exact commit bundled in LeviLauncher v1.7.2 before compiling. This is the ABI fix being tested by the next build.
 
-- [Successful GitHub Actions build](https://github.com/rahafburghli-wq/Mobile-animation-port/actions/runs/47913819254)
+## Build and verification
+
+The first CI run proved that an ARM64 shared library and .levipack can be produced, but the crash above showed that compile success alone was not sufficient.
+
+The updated workflow targets Android API 24+, arm64-v8a, Android NDK r27c (27.2.12479018), CMake 3.31.6, and the LeviLauncher v1.7.2 Preloader commit above. A replacement .levipack should only be used after the updated workflow succeeds and the package is tested in LeviLauncher on a device.
+
 - [Draft pull request](https://github.com/rahafburghli-wq/Mobile-animation-port/pull/1)
-
-The workflow requires the original source archive at repository root:
-
-Animated-Mojang-1.1.0-mc26.60.zip
+- [Earlier build run (superseded; do not install)](https://github.com/rahafburghli-wq/Mobile-animation-port/actions/runs/47913819254)
 
 The source archive itself targets Minecraft Bedrock for Windows 1.26.60.05; that Windows compatibility declaration does not prove that the mobile implementation is compatible with every Bedrock Android release.
 
 ## Safety/testing status
 
-**Build verified; device testing still pending.** The .levipack has not yet been installed or run on a phone. It must be tested with the specific LeviLauncher/Preloader and Minecraft Android versions before it is treated as stable. The EGL/GLES presentation hook can affect rendering, so keep this alpha separate from your working launcher setup and disable/remove the mod if the game becomes unstable.
+**ABI mismatch diagnosed; corrected build pending. Device testing still pending.** Keep this alpha separate from your working launcher setup. The first render hook touches the EGL/GLES presentation path, so if the corrected package still causes instability, disable/remove the mod and share the new tombstone.
 
 ## Original files and attribution
 
