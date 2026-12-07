@@ -33,6 +33,9 @@ jobs:
           gzip -t mobile-port-source.tar.gz
           tar -xzf mobile-port-source.tar.gz -C .
 
+      - name: Patch mobile renderer scene dependencies
+        run: python3 ci/patch_mobile_renderer.py
+
       - name: Match Preloader ABI to LeviLauncher 1.7.2
         run: python3 ci/patch_preloader_abi.py
 
