@@ -20,9 +20,6 @@ permissions:
 jobs:
   build-arm64:
     runs-on: ubuntu-24.04
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -30,11 +27,15 @@ jobs:
       - name: Unpack mobile port source
         run: tar -xzf mobile-port-source.tar.gz -C .
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
       - name: Install Android NDK and CMake
         run: |
-          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses
-          "$SDKMANAGER" "ndk;27.2.12479018" "cmake;3.31.6"
+          yes | sdkmanager --licenses
+          sdkmanager "ndk;27.2.12479018" "cmake;3.31.6"
 
       - name: Configure ARM64 native mod
         run: |
