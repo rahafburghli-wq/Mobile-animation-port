@@ -22,22 +22,28 @@ The first ARM64 package compiled successfully but crashed on LeviLauncher v1.7.2
 
 The cause was an ABI mismatch: the first build used the older Preloader Android 0.2.2 header, while LeviLauncher v1.7.2 bundles Preloader at commit `cc08b40a31471d3e2dedb267f5f17b28da2b0604`. Its `ModuleInfo` has an additional `onKeybind` callback member. The old header produced a smaller structure, so the newer Preloader read beyond the structure supplied by the mod.
 
-**Do not use the first artifact from the December 7, 2026 run.** The current workflow applies a checked patch that pins Preloader to the exact commit bundled in LeviLauncher v1.7.2 before compiling. This is the ABI fix being tested by the next build.
+**Do not use the first artifact from the December 7, 2026 run.** That build is superseded.
 
-## Build and verification
+## Corrected build and verification
 
-The first CI run proved that an ARM64 shared library and .levipack can be produced, but the crash above showed that compile success alone was not sufficient.
+The updated workflow now pins Preloader to the exact commit bundled in LeviLauncher v1.7.2. GitHub Actions run 11 completed successfully on December 7, 2026.
 
-The updated workflow targets Android API 24+, arm64-v8a, Android NDK r27c (27.2.12479018), CMake 3.31.6, and the LeviLauncher v1.7.2 Preloader commit above. A replacement .levipack should only be used after the updated workflow succeeds and the package is tested in LeviLauncher on a device.
+- Android API 24+, arm64-v8a
+- Android NDK r27c (27.2.12479018) and CMake 3.31.6
+- Preloader commit cc08b40a31471d3e2dedb267f5f17b28da2b0604
+- The final .levipack archive passed ZIP integrity checks.
+- Its native library was verified as ELF64 AArch64.
+- Its manifest and both PNG resources were verified inside the package.
 
-- [Draft pull request](https://github.com/rahafburghli-wq/Mobile-animation-port/pull/1)
-- [Earlier build run (superseded; do not install)](https://github.com/rahafburghli-wq/Mobile-animation-port/actions/runs/47913819254)
+[Corrected successful GitHub Actions build](https://github.com/rahafburghli-wq/Mobile-animation-port/actions/runs/47915401067)
+
+The corrected package has not yet been installed and tested on a phone. Keep this alpha separate from your working launcher setup until the device test passes.
 
 The source archive itself targets Minecraft Bedrock for Windows 1.26.60.05; that Windows compatibility declaration does not prove that the mobile implementation is compatible with every Bedrock Android release.
 
 ## Safety/testing status
 
-**ABI mismatch diagnosed; corrected build pending. Device testing still pending.** Keep this alpha separate from your working launcher setup. The first render hook touches the EGL/GLES presentation path, so if the corrected package still causes instability, disable/remove the mod and share the new tombstone.
+**ABI mismatch corrected and ARM64 package rebuilt; device testing still pending.** The EGL/GLES presentation hook can affect rendering, so if the corrected package still causes instability, disable/remove the mod and share the new tombstone.
 
 ## Original files and attribution
 
