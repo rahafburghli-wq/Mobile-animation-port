@@ -8,6 +8,7 @@ on:
       - "Animated-Mojang-1.1.0-mc26.60.zip"
       - "ci/patch_preloader_abi.py"
       - "ci/patch_mobile_renderer.py"
+      - "ci/patch_egl_swap_damage.py"
       - ".github/workflows/android-port.yml"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - "Animated-Mojang-1.1.0-mc26.60.zip"
       - "ci/patch_preloader_abi.py"
       - "ci/patch_mobile_renderer.py"
+      - "ci/patch_egl_swap_damage.py"
       - ".github/workflows/android-port.yml"
   workflow_dispatch:
 
@@ -37,6 +39,9 @@ jobs:
 
       - name: Patch mobile renderer scene dependencies
         run: python3 ci/patch_mobile_renderer.py
+
+      - name: Hook Android EGL swap and swap-with-damage
+        run: python3 ci/patch_egl_swap_damage.py
 
       - name: Match Preloader ABI to LeviLauncher 1.7.2
         run: python3 ci/patch_preloader_abi.py
@@ -110,7 +115,9 @@ jobs:
               elf = archive.read('libanimated_mojang_mobile.so')
               assert elf[:4] == b'\x7fELF' and elf[4] == 2 and elf[5] == 1
               assert struct.unpack_from('<H', elf, 18)[0] == 183
-              for required_symbol in (b'eglSwapBuffers', b'PreloaderInput', b'isShowingMenu', b'isPauseMenuOpen', b'isHudScreenOpen', b'slCreateEngine'):
+              for required_symbol in (b'eglSwapBuffers', b'eglSwapBuffersWithDamageKHR',
+                                      b'PreloaderInput', b'isShowingMenu', b'isPauseMenuOpen',
+                                      b'isHudScreenOpen', b'slCreateEngine'):
                   assert required_symbol in elf, f'missing linked integration string: {required_symbol!r}'
               mesh = archive.read('resources/data/normal_cave.mesh')
               assert mesh[:8] == b'AMCV0005'
@@ -123,7 +130,7 @@ jobs:
               assert struct.unpack_from('<H', audio, 22)[0] == 2
               assert struct.unpack_from('<I', audio, 24)[0] == 44100
               assert struct.unpack_from('<H', audio, 34)[0] == 16
-          print('ARM64 ELF, original scene assets and startup audio validation passed')
+          print('ARM64 ELF, dual EGL hooks, original scene assets and startup audio validation passed')
           PY
 
       - name: Upload LeviPack artifact
