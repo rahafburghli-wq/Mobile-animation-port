@@ -1,0 +1,151 @@
+name: Build Android LeviPack
+
+on:
+  push:
+    branches: ["main", "android-port-alpha"]
+    paths:
+      - "build-src/mobile-port-source.b64.part*"
+      - "Animated-Mojang-1.1.0-mc26.60.zip"
+      - "ci/patch_preloader_abi.py"
+      - "ci/patch_mobile_renderer.py"
+      - "ci/patch_egl_swap_damage.py"
+      - "ci/patch_render_lifecycle.py"
+      - "ci/patch_startup_gate.py"
+      - ".github/workflows/android-port.yml"
+  pull_request:
+    paths:
+      - "build-src/mobile-port-source.b64.part*"
+      - "Animated-Mojang-1.1.0-mc26.60.zip"
+      - "ci/patch_preloader_abi.py"
+      - "ci/patch_mobile_renderer.py"
+      - "ci/patch_egl_swap_damage.py"
+      - "ci/patch_render_lifecycle.py"
+      - ".github/workflows/android-port.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Reassemble, verify and unpack Android source
+        run: |
+          cat build-src/mobile-port-source.b64.part* | base64 --decode > mobile-port-source.tar.gz
+          test "$(wc -c < mobile-port-source.tar.gz)" -eq 29178
+          gzip -t mobile-port-source.tar.gz
+          tar -xzf mobile-port-source.tar.gz -C .
+
+      - name: Patch mobile renderer scene dependencies
+        run: python3 ci/patch_mobile_renderer.py
+
+      - name: Hook Android EGL swap and swap-with-damage
+        run: python3 ci/patch_egl_swap_damage.py
+
+      - name: Fix startup HUD gate and add screen diagnostics
+        run: python3 ci/patch_startup_gate.py
+
+      - name: Start only on valid EGL surface and stop idle rendering
+        run: python3 ci/patch_render_lifecycle.py
+
+      - name: Match Preloader ABI to LeviLauncher 1.7.2
+        run: python3 ci/patch_preloader_abi.py
+
+      - name: Export exact Android port source for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: Animated-Mojang-Android-source-review
+          path: |
+            android-port/
+            tools/package_levipack.py
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android NDK and CMake
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "ndk;27.2.12479018" "cmake;3.31.6"
+
+      - name: Configure ARM64 native mod
+        run: |
+          cmake -S android-port -B build/android-arm64 \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_SDK_ROOT/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build native library
+        run: cmake --build build/android-arm64 --target animated_mojang_mobile --parallel 2
+
+      - name: Install asset packer and audio conversion dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --disable-pip-version-check Pillow==11.1.0
+
+      - name: Package original animation and 3D cave assets
+        run: |
+          python3 tools/package_levipack.py \
+            --source-zip Animated-Mojang-1.1.0-mc26.60.zip \
+            --library build/android-arm64/libanimated_mojang_mobile.so \
+            --manifest android-port/manifest.json \
+            --out build/package
+
+      - name: Validate ARM64 ELF and LeviPack contents
+        run: |
+          file build/android-arm64/libanimated_mojang_mobile.so
+          python3 - <<'PY'
+          import json, struct, zipfile
+          path = 'build/package/Animated-Mojang-Mobile-arm64.levipack'
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+              names = set(archive.namelist())
+              required = {
+                  'manifest.json', 'libanimated_mojang_mobile.so',
+                  'resources/intro/mojang_animation.png', 'resources/intro/studios.png',
+                  'resources/cave/atlas.png', 'resources/cave/mojang_card.png',
+                  'resources/title/title_animation.png', 'resources/audio/startup.wav',
+                  'resources/data/normal_cave.mesh', 'resources/data/normal_cave.particles',
+              }
+              missing = required - names
+              assert not missing, f'missing package entries: {sorted(missing)}'
+              manifest = json.loads(archive.read('manifest.json'))
+              assert manifest['type'] == 'preload-native'
+              assert manifest['entry'] == 'libanimated_mojang_mobile.so'
+              elf = archive.read('libanimated_mojang_mobile.so')
+              assert elf[:4] == b'\x7fELF' and elf[4] == 2 and elf[5] == 1
+              assert struct.unpack_from('<H', elf, 18)[0] == 183
+              for required_symbol in (b'eglSwapBuffers', b'eglSwapBuffersWithDamageKHR',
+                                      b'PreloaderInput', b'isShowingMenu', b'isPauseMenuOpen',
+                                      b'isHudScreenOpen', b'slCreateEngine'):
+                  assert required_symbol in elf, f'missing linked integration string: {required_symbol!r}'
+              mesh = archive.read('resources/data/normal_cave.mesh')
+              assert mesh[:8] == b'AMCV0005'
+              vertices = struct.unpack_from('<I', mesh, 8)[0]
+              assert vertices == 98094
+              particles = archive.read('resources/data/normal_cave.particles')
+              assert particles[:8] == b'AMCP0001'
+              audio = archive.read('resources/audio/startup.wav')
+              assert audio[:4] == b'RIFF' and audio[8:12] == b'WAVE'
+              assert struct.unpack_from('<H', audio, 22)[0] == 2
+              assert struct.unpack_from('<I', audio, 24)[0] == 44100
+              assert struct.unpack_from('<H', audio, 34)[0] == 16
+          print('ARM64 ELF, dual EGL hooks, original scene assets and startup audio validation passed')
+          PY
+
+      - name: Upload LeviPack artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Animated-Mojang-Mobile-arm64-3D-port
+          path: build/package/Animated-Mojang-Mobile-arm64.levipack
+          if-no-files-found: error
+          retention-days: 30
