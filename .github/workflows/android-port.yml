@@ -7,12 +7,14 @@ on:
       - "build-src/mobile-port-source.b64.part*"
       - "Animated-Mojang-1.1.0-mc26.60.zip"
       - "ci/patch_preloader_abi.py"
+      - "ci/patch_mobile_renderer.py"
       - ".github/workflows/android-port.yml"
   pull_request:
     paths:
       - "build-src/mobile-port-source.b64.part*"
       - "Animated-Mojang-1.1.0-mc26.60.zip"
       - "ci/patch_preloader_abi.py"
+      - "ci/patch_mobile_renderer.py"
       - ".github/workflows/android-port.yml"
   workflow_dispatch:
 
