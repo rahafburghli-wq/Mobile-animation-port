@@ -20,6 +20,41 @@ scene = root / "src" / "SceneRenderer.cpp"
 intro = root / "src" / "animation" / "MojangIntro.h"
 cmake = root / "CMakeLists.txt"
 
+# Keep the original portable 3D scene helper dependencies present.
+replace_once(
+    scene,
+    '#include "SceneRenderer.hpp"\\n',
+    '#include "SceneRenderer.hpp"\\n'
+    '#include "scene/CaveModel.h"\\n'
+    '#include "scene/CaveOpeningBackdrop.h"\\n'
+    '#include "scene/CaveOcclusion.h"\\n',
+    "portable scene helper includes",
+)
+
+namespace_anchor = "} // namespace\\n\\nbool SceneRenderer::setAssets"
+helper = """std::size_t caveBatchEnd(const std::vector<animated_mojang::scene::ProjectedTriangle>& triangles,
+                          std::size_t begin) {
+    constexpr std::size_t kBatchLimit = 2048;
+    if (begin >= triangles.size()) return triangles.size();
+    const std::size_t limit = std::min(begin + kBatchLimit, triangles.size());
+    std::size_t end = begin + 1;
+    // High texture bits encode lava animation and transparent sprites.
+    while (end < limit &&
+           (triangles[end].texture & 0xffffu) == (triangles[begin].texture & 0xffffu)) {
+        ++end;
+    }
+    return end;
+}
+
+} // namespace
+
+bool SceneRenderer::setAssets"""
+scene_text = scene.read_text(encoding="utf-8")
+if "std::size_t caveBatchEnd(" not in scene_text:
+    if namespace_anchor not in scene_text:
+        raise SystemExit("SceneRenderer.cpp cave batch helper insertion anchor missing")
+    scene.write_text(scene_text.replace(namespace_anchor, helper, 1), encoding="utf-8")
+
 replace_once(
     scene,
     '#include <android/log.h>\n',
