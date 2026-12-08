@@ -70,8 +70,11 @@ jobs:
       - name: Build native library
         run: cmake --build build/android-arm64 --target animated_mojang_mobile --parallel 2
 
-      - name: Install asset packer dependency
-        run: python3 -m pip install --disable-pip-version-check Pillow==11.1.0
+      - name: Install asset packer and audio conversion dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --disable-pip-version-check Pillow==11.1.0
 
       - name: Package original animation and 3D cave assets
         run: |
@@ -94,7 +97,7 @@ jobs:
                   'manifest.json', 'libanimated_mojang_mobile.so',
                   'resources/intro/mojang_animation.png', 'resources/intro/studios.png',
                   'resources/cave/atlas.png', 'resources/cave/mojang_card.png',
-                  'resources/title/title_animation.png',
+                  'resources/title/title_animation.png', 'resources/audio/startup.wav',
                   'resources/data/normal_cave.mesh', 'resources/data/normal_cave.particles',
               }
               missing = required - names
@@ -111,7 +114,12 @@ jobs:
               assert vertices == 98094
               particles = archive.read('resources/data/normal_cave.particles')
               assert particles[:8] == b'AMCP0001'
-          print('ARM64 ELF and original scene asset validation passed')
+              audio = archive.read('resources/audio/startup.wav')
+              assert audio[:4] == b'RIFF' and audio[8:12] == b'WAVE'
+              assert struct.unpack_from('<H', audio, 22)[0] == 2
+              assert struct.unpack_from('<I', audio, 24)[0] == 44100
+              assert struct.unpack_from('<H', audio, 34)[0] == 16
+          print('ARM64 ELF, original scene assets and startup audio validation passed')
           PY
 
       - name: Upload LeviPack artifact
