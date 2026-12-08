@@ -23,15 +23,15 @@ cmake = root / "CMakeLists.txt"
 # Keep the original portable 3D scene helper dependencies present.
 replace_once(
     scene,
-    '#include "SceneRenderer.hpp"\\n',
-    '#include "SceneRenderer.hpp"\\n'
-    '#include "scene/CaveModel.h"\\n'
-    '#include "scene/CaveOpeningBackdrop.h"\\n'
-    '#include "scene/CaveOcclusion.h"\\n',
+    '#include "SceneRenderer.hpp"\n',
+    '#include "SceneRenderer.hpp"\n'
+    '#include "scene/CaveModel.h"\n'
+    '#include "scene/CaveOpeningBackdrop.h"\n'
+    '#include "scene/CaveOcclusion.h"\n',
     "portable scene helper includes",
 )
 
-namespace_anchor = "} // namespace\\n\\nbool SceneRenderer::setAssets"
+namespace_anchor = "} // namespace\n\nbool SceneRenderer::setAssets"
 helper = """std::size_t caveBatchEnd(const std::vector<animated_mojang::scene::ProjectedTriangle>& triangles,
                           std::size_t begin) {
     constexpr std::size_t kBatchLimit = 2048;
