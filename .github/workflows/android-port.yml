@@ -39,6 +39,16 @@ jobs:
       - name: Match Preloader ABI to LeviLauncher 1.7.2
         run: python3 ci/patch_preloader_abi.py
 
+      - name: Export exact Android port source for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: Animated-Mojang-Android-source-review
+          path: |
+            android-port/
+            tools/package_levipack.py
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
@@ -93,7 +103,7 @@ jobs:
               assert manifest['type'] == 'preload-native'
               assert manifest['entry'] == 'libanimated_mojang_mobile.so'
               elf = archive.read('libanimated_mojang_mobile.so')
-              assert elf[:4] == b'\x7fELF' and elf[4] == 2 and elf[5] == 1
+              assert elf[:4] == b'\\x7fELF' and elf[4] == 2 and elf[5] == 1
               assert struct.unpack_from('<H', elf, 18)[0] == 183
               mesh = archive.read('resources/data/normal_cave.mesh')
               assert mesh[:8] == b'AMCV0005'
