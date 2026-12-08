@@ -121,4 +121,98 @@ replace_once(
     "fade and stop cave renderer",
 )
 
+
+# Use perspective-correct interpolation on the GPU instead of splitting every
+# projected triangle into three quads (18 vertices). This reduces cave upload and
+# vertex work by 6x while preserving the original perspective UV mapping.
+replace_once(
+    header,
+    '    struct GlVertex {\n'
+    '        float x, y, u, v, r, g, b, a;\n'
+    '    };\n',
+    '    struct GlVertex {\n'
+    '        float x, y, u, v, r, g, b, a, clipW;\n'
+    '    };\n',
+    "add clip-space W to renderer vertex",
+)
+
+replace_once(
+    scene,
+    '        layout(location = 2) in vec4 aColor;\n'
+    '        uniform vec2 uViewport;\n',
+    '        layout(location = 2) in vec4 aColor;\n'
+    '        layout(location = 3) in float aClipW;\n'
+    '        uniform vec2 uViewport;\n',
+    "add clip-W vertex attribute",
+)
+
+replace_once(
+    scene,
+    '            gl_Position = vec4(ndc, 0.0, 1.0);\n',
+    '            gl_Position = vec4(ndc * aClipW, 0.0, aClipW);\n',
+    "enable perspective-correct interpolation",
+)
+
+replace_once(
+    scene,
+    '    glEnableVertexAttribArray(2);\n'
+    '    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex),\n'
+    '                          reinterpret_cast<void*>(offsetof(GlVertex, r)));\n',
+    '    glEnableVertexAttribArray(2);\n'
+    '    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(GlVertex),\n'
+    '                          reinterpret_cast<void*>(offsetof(GlVertex, r)));\n'
+    '    glEnableVertexAttribArray(3);\n'
+    '    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(GlVertex),\n'
+    '                          reinterpret_cast<void*>(offsetof(GlVertex, clipW)));\n',
+    "bind clip-W vertex attribute",
+)
+
+replace_once(
+    scene,
+    '        {x, y, u, v, r, g, b, a},\n'
+    '        {x + width, y, u + uWidth, v, r, g, b, a},\n'
+    '        {x, y + height, u, v + vHeight, r, g, b, a},\n'
+    '        {x + width, y + height, u + uWidth, v + vHeight, r, g, b, a},\n',
+    '        {x, y, u, v, r, g, b, a, 1.0f},\n'
+    '        {x + width, y, u + uWidth, v, r, g, b, a, 1.0f},\n'
+    '        {x, y + height, u, v + vHeight, r, g, b, a, 1.0f},\n'
+    '        {x + width, y + height, u + uWidth, v + vHeight, r, g, b, a, 1.0f},\n',
+    "set clip W for screen-space quads",
+)
+
+old_draw_loop = (
+    '            const auto positions = triangleQuads(triangle);\n'
+    '            const auto uvs = triangleQuadUVs(triangle);\n'
+    '            const auto colors = triangleQuadColors(triangle);\n'
+    '            constexpr std::array<int, 6> indices{0, 1, 2, 0, 2, 3};\n'
+    '            for (std::size_t quad = 0; quad < 3; ++quad) {\n'
+    '                for (int index : indices) {\n'
+    '                    const auto j = static_cast<std::size_t>(index);\n'
+    '                    const auto p = positions[quad][j];\n'
+    '                    const auto uv = uvs[quad][j];\n'
+    '                    const auto color = colors[quad][j];\n'
+    '                    mVertexScratch.push_back({p.x, p.y, uv.x, uv.y,\n'
+    '                        color.r, color.g, color.b, triangle.opacity});\n'
+    '                }\n'
+    '            }\n'
+)
+new_draw_loop = (
+    '            for (std::size_t j = 0; j < 3; ++j) {\n'
+    '                const auto p = triangle.points[j];\n'
+    '                const auto uv = triangle.uv[j];\n'
+    '                const auto color = triangle.colors[j];\n'
+    '                const float clipW = 1.0f / std::max(triangle.inverseW[j], 1.0e-6f);\n'
+    '                mVertexScratch.push_back({p.x, p.y, uv.x, uv.y,\n'
+    '                    color.r, color.g, color.b, triangle.opacity, clipW});\n'
+    '            }\n'
+)
+replace_once(scene, old_draw_loop, new_draw_loop, "draw one perspective-correct triangle")
+
+replace_once(
+    scene,
+    '        mVertexScratch.reserve(2048 * 18);\n',
+    '        mVertexScratch.reserve(2048 * 3);\n',
+    "reduce projected vertex scratch allocation",
+)
+
 print("Patched valid-surface startup gating and finite cave-render lifetime")
