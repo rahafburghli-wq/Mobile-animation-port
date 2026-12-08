@@ -215,4 +215,40 @@ replace_once(
     "reduce projected vertex scratch allocation",
 )
 
+
+# Once the one-shot sequence has completed, bypass JNI and all GL state queries
+# on subsequent swaps. Keep only the lightweight detour so a user can toggle
+# the module back on and replay the animation.
+replace_once(
+    header,
+    '    bool started() const { return mStarted; }\n'
+    '    void forgetContext();\n',
+    '    bool started() const { return mStarted; }\n'
+    '    bool finished() const { return mDone; }\n'
+    '    void forgetContext();\n',
+    "renderer finished accessor",
+)
+
+replace_once(
+    mod,
+    'bool renderForPresentedFrame(EGLDisplay display, EGLSurface surface) {\n'
+    '    const auto frameNumber = gPresentedFrames.fetch_add(1, std::memory_order_relaxed) + 1;\n',
+    'bool renderForPresentedFrame(EGLDisplay display, EGLSurface surface) {\n'
+    '    if (gRenderer.finished() && !gReplayRequested.load(std::memory_order_acquire)) return false;\n'
+    '    const auto frameNumber = gPresentedFrames.fetch_add(1, std::memory_order_relaxed) + 1;\n',
+    "skip idle EGL frames after one-shot sequence",
+)
+
+replace_once(
+    scene,
+    'bool SceneRenderer::render(EGLDisplay display, EGLSurface surface,\n'
+    '                           double nowMs, bool startRequested) {\n'
+    '    if (!mSceneLoaded || surface == EGL_NO_SURFACE ||\n',
+    'bool SceneRenderer::render(EGLDisplay display, EGLSurface surface,\n'
+    '                           double nowMs, bool startRequested) {\n'
+    '    if (!startRequested && (!mStarted || mDone)) return false;\n'
+    '    if (!mSceneLoaded || surface == EGL_NO_SURFACE ||\n',
+    "skip renderer before EGL work when idle",
+)
+
 print("Patched valid-surface startup gating and finite cave-render lifetime")
