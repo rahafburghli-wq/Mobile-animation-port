@@ -18,6 +18,200 @@ def replace_once(path: Path, old: str, new: str, label: str) -> str:
 root = Path("android-port")
 scene = root / "src" / "SceneRenderer.cpp"
 intro = root / "src" / "animation" / "MojangIntro.h"
+
+android_mod = root / "src" / "AndroidMod.cpp"
+replace_once(
+    android_mod,
+    '#include <android/log.h>\n',
+    '#include <android/log.h>\n#include <jni.h>\n',
+    "JNI screen-state bridge include",
+)
+
+screen_bridge = r'''class ScopedJniEnv {
+public:
+    explicit ScopedJniEnv(JavaVM* vm) : mVm(vm) {
+        if (!mVm) return;
+        const jint status = mVm->GetEnv(reinterpret_cast<void**>(&mEnv), JNI_VERSION_1_6);
+        if (status == JNI_EDETACHED) {
+            if (mVm->AttachCurrentThread(&mEnv, nullptr) == JNI_OK) mAttached = true;
+            else mEnv = nullptr;
+        } else if (status != JNI_OK) {
+            mEnv = nullptr;
+        }
+    }
+    ~ScopedJniEnv() {
+        if (mAttached && mVm) mVm->DetachCurrentThread();
+    }
+    JNIEnv* get() const { return mEnv; }
+private:
+    JavaVM* mVm = nullptr;
+    JNIEnv* mEnv = nullptr;
+    bool mAttached = false;
+};
+
+class LauncherScreenState {
+public:
+    bool initialize(JavaVM* vm) {
+        mVm = vm;
+        ScopedJniEnv scope(mVm);
+        JNIEnv* env = scope.get();
+        if (!env) return false;
+        jclass local = env->FindClass("org/levimc/launcher/preloader/PreloaderInput");
+        if (!local || env->ExceptionCheck()) {
+            env->ExceptionClear();
+            return false;
+        }
+        mInputClass = static_cast<jclass>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+        if (!mInputClass || env->ExceptionCheck()) {
+            env->ExceptionClear();
+            mInputClass = nullptr;
+            return false;
+        }
+        mIsShowingMenu = env->GetStaticMethodID(mInputClass, "isShowingMenu", "()Z");
+        mIsPauseMenuOpen = env->GetStaticMethodID(mInputClass, "isPauseMenuOpen", "()Z");
+        mIsHudScreenOpen = env->GetStaticMethodID(mInputClass, "isHudScreenOpen", "()Z");
+        if (!mIsShowingMenu || !mIsPauseMenuOpen || !mIsHudScreenOpen || env->ExceptionCheck()) {
+            env->ExceptionClear();
+            env->DeleteGlobalRef(mInputClass);
+            mInputClass = nullptr;
+            mIsShowingMenu = mIsPauseMenuOpen = mIsHudScreenOpen = nullptr;
+            return false;
+        }
+        mInitialized = true;
+        return true;
+    }
+
+    bool shouldRender(double nowMs) {
+        // Poll at 10 Hz; the game state does not need a JNI query on every frame.
+        if (mLastPoll >= 0.0 && nowMs - mLastPoll < 100.0) return mCachedVisible;
+        mLastPoll = nowMs;
+        if (!mInitialized || !mInputClass) {
+            mCachedVisible = !mSeenMenu && !mSeenHud && nowMs < 20000.0;
+            return mCachedVisible;
+        }
+        ScopedJniEnv scope(mVm);
+        JNIEnv* env = scope.get();
+        if (!env) {
+            mCachedVisible = !mSeenMenu && !mSeenHud && nowMs < 20000.0;
+            return mCachedVisible;
+        }
+        const bool showingMenu = env->CallStaticBooleanMethod(mInputClass, mIsShowingMenu) == JNI_TRUE;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            mCachedVisible = !mSeenMenu && !mSeenHud && nowMs < 20000.0;
+            return mCachedVisible;
+        }
+        const bool pauseMenu = env->CallStaticBooleanMethod(mInputClass, mIsPauseMenuOpen) == JNI_TRUE;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            mCachedVisible = !mSeenMenu && !mSeenHud && nowMs < 20000.0;
+            return mCachedVisible;
+        }
+        const bool hud = env->CallStaticBooleanMethod(mInputClass, mIsHudScreenOpen) == JNI_TRUE;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            mCachedVisible = !mSeenMenu && !mSeenHud && nowMs < 20000.0;
+            return mCachedVisible;
+        }
+        if (showingMenu || pauseMenu) {
+            mSeenMenu = true;
+            mCachedVisible = true;
+            return true;
+        }
+        if (hud) mSeenHud = true;
+        // Once the first menu/HUD transition is seen, never draw over gameplay
+        // or an in-between loading screen. A bounded startup fallback handles
+        // devices whose runtime signature rules are missing or unavailable.
+        mCachedVisible = !mSeenMenu && !mSeenHud && nowMs < 20000.0;
+        return mCachedVisible;
+    }
+
+    void shutdown() {
+        if (mInputClass && mVm) {
+            ScopedJniEnv scope(mVm);
+            if (JNIEnv* env = scope.get()) env->DeleteGlobalRef(mInputClass);
+        }
+        mInputClass = nullptr;
+        mIsShowingMenu = mIsPauseMenuOpen = mIsHudScreenOpen = nullptr;
+        mInitialized = false;
+        mVm = nullptr;
+        mSeenMenu = mSeenHud = false;
+        mLastPoll = -1.0;
+        mCachedVisible = true;
+    }
+
+private:
+    JavaVM* mVm = nullptr;
+    jclass mInputClass = nullptr;
+    jmethodID mIsShowingMenu = nullptr;
+    jmethodID mIsPauseMenuOpen = nullptr;
+    jmethodID mIsHudScreenOpen = nullptr;
+    bool mInitialized = false;
+    bool mSeenMenu = false;
+    bool mSeenHud = false;
+    bool mCachedVisible = true;
+    double mLastPoll = -1.0;
+};
+
+LauncherScreenState gScreenState;
+
+'''
+replace_once(
+    android_mod,
+    'EGLBoolean hookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {\n',
+    screen_bridge + 'EGLBoolean hookedEglSwapBuffers(EGLDisplay display, EGLSurface surface) {\n',
+    "Launcher menu visibility bridge",
+)
+
+replace_once(
+    android_mod,
+    '        const bool start = gReplayRequested.exchange(false, std::memory_order_acq_rel);\n'
+    '        try {\n'
+    '            gRenderer.render(display, surface, now, start);\n',
+    '        if (gScreenState.shouldRender(now)) {\n'
+    '            const bool start = gReplayRequested.exchange(false, std::memory_order_acq_rel);\n'
+    '            try {\n'
+    '                gRenderer.render(display, surface, now, start);\n',
+    "gate EGL renderer to active menu",
+)
+replace_once(
+    android_mod,
+    '            gEnabled.store(false, std::memory_order_release);\n'
+    '        }\n'
+    '    }\n'
+    '    return original(display, surface);\n',
+    '                gEnabled.store(false, std::memory_order_release);\n'
+    '            }\n'
+    '        }\n'
+    '    }\n'
+    '    return original(display, surface);\n',
+    "close menu visibility gate block",
+)
+
+replace_once(
+    android_mod,
+    '    bool load() {\n'
+    '        const auto resources = mSelf.getResourceDir();\n',
+    '    bool load() {\n'
+    '        if (!gScreenState.initialize(mSelf.getJavaVM())) {\n'
+    '            mSelf.getLogger().warn("Could not access LeviLauncher menu-state bridge; using a bounded startup-only fallback");\n'
+    '        } else {\n'
+    '            mSelf.getLogger().info("Connected to LeviLauncher menu/HUD state bridge");\n'
+    '        }\n'
+    '        const auto resources = mSelf.getResourceDir();\n',
+    "initialize Launcher screen state",
+)
+replace_once(
+    android_mod,
+    '        removeSwapHook();\n'
+    '        if (gEglHandle != nullptr) {\n',
+    '        removeSwapHook();\n'
+    '        gScreenState.shutdown();\n'
+    '        if (gEglHandle != nullptr) {\n',
+    "release Launcher screen state bridge",
+)
+
 cmake = root / "CMakeLists.txt"
 
 # Keep the original portable 3D scene helper dependencies present.
