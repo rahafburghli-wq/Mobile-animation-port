@@ -9,6 +9,7 @@ on:
       - "ci/patch_preloader_abi.py"
       - "ci/patch_mobile_renderer.py"
       - "ci/patch_egl_swap_damage.py"
+      - "ci/patch_startup_gate.py"
       - ".github/workflows/android-port.yml"
   pull_request:
     paths:
@@ -42,6 +43,9 @@ jobs:
 
       - name: Hook Android EGL swap and swap-with-damage
         run: python3 ci/patch_egl_swap_damage.py
+
+      - name: Fix startup HUD gate and add screen diagnostics
+        run: python3 ci/patch_startup_gate.py
 
       - name: Match Preloader ABI to LeviLauncher 1.7.2
         run: python3 ci/patch_preloader_abi.py
