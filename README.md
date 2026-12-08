@@ -17,11 +17,11 @@ A dedicated OpenGL ES 3 renderer projects the original cave geometry and particl
 
 ## Important Android limitations
 
-The current Android Preloader interface used here does not expose the Windows build's panorama/background render callback or its screen-stack/UI-control hooks. The port therefore uses an EGL presentation hook as a compatibility fallback.
+The current Android Preloader interface used here does not expose the Windows build's panorama/background render callback or its screen-stack/UI-control hooks. The port therefore uses an EGL presentation hook as a compatibility fallback, with a JNI bridge to LeviLauncher's PreloaderInput state methods.
 
-After the intro and camera flight, the cave remains as a translucent overlay so that the normal game menu remains visible and touch events still reach the game underneath. It is not a true background rendered behind the menu controls; because the overlay runs after the game's UI draw, it may tint or dim menu controls. The camera currently follows the main-menu view only. Automatic camera transitions for Worlds, Settings, Dressing Room, Realms and Marketplace are not yet integrated.
+After the intro and camera flight, the cave remains as a translucent overlay while LeviLauncher reports a menu or pause screen. The renderer stops drawing when the in-world HUD is reported, so it does not intentionally paint over active gameplay. The overlay still runs after the game's UI draw; it is not a true background behind menu controls and may tint or dim them. The camera currently follows the main-menu view only. Automatic camera transitions for Worlds, Settings, Dressing Room, Realms and Marketplace are not yet integrated.
 
-The Windows UI integration, true background replacement, page-stack detection and game-specific menu hooks are not complete. This branch should therefore be described as a substantial Android visual-sequence port, not feature parity with the Windows DLL.
+The Windows UI integration, true background replacement, page-stack detection and game-specific menu hooks are not complete. This branch is a substantial Android visual-sequence port, not feature parity with the Windows DLL.
 
 The sequence starts when the module is enabled. Toggle it off to stop drawing; toggle it on again to replay it.
 
