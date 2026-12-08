@@ -110,6 +110,8 @@ jobs:
               elf = archive.read('libanimated_mojang_mobile.so')
               assert elf[:4] == b'\x7fELF' and elf[4] == 2 and elf[5] == 1
               assert struct.unpack_from('<H', elf, 18)[0] == 183
+              for required_symbol in (b'eglSwapBuffers', b'PreloaderInput', b'isShowingMenu', b'isPauseMenuOpen', b'isHudScreenOpen', b'slCreateEngine'):
+                  assert required_symbol in elf, f'missing linked integration string: {required_symbol!r}'
               mesh = archive.read('resources/data/normal_cave.mesh')
               assert mesh[:8] == b'AMCV0005'
               vertices = struct.unpack_from('<I', mesh, 8)[0]
